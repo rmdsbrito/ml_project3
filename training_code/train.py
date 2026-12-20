@@ -26,7 +26,14 @@ def build_X(df):
 
 def main():
     df = pd.read_excel(DADOS).sort_values("Date").reset_index(drop=True)
-    print(df)
+    # print(df.shape)
+    # df.info()
+    # print("\n\n\n")
+    # print(df['PN'].value_counts(), df['PN'].value_counts(normalize=True))
+    # missing = df.isna().mean()*100
+    # print(missing.sort_values(ascending=False), missing.head(30))
+    # print(df.groupby(['spatial_cluster', 'Season'])['PN'].value_counts())
+    print(pd.crosstab(df["Year"], df["PN"]))
 
 
 if __name__ == "__main__":
