@@ -20,7 +20,8 @@ JANELA_LONGA = 45     # whole available history
 N_CLUSTERS = 6
 
 def _nomes_colunas():
-    """Fixed feature order, so training and prediction build identical matrices."""
+    """This function facilitates the creation of the column names vector "COLUNAS". It is based on the usage  
+    of averages     of previous time frames in order to utilize most of the data"""
     nomes = ["doy_sin", "doy_cos"] + [f"cluster_{c}" for c in range(N_CLUSTERS)]
 
     for v in VARS_METEO:
@@ -37,16 +38,17 @@ def _nomes_colunas():
     nomes += ["FITO_dias_desde_obs"]
     return nomes
 
-COLUNAS = _nomes_colunas()
+COLUNAS = _nomes_colunas() # default dataset column structure
+
 
 def matriz_lags(df, var, n_lags=N_LAGS):
-    """Return an (n_rows, n_lags) float matrix with columns var_lag0..var_lag{n_lags-1}.
+    """Returns an (n_rows, n_lags) float matrix with columns var_lag0..var_lag{n_lags-1}.
     Columns absent from the DataFrame are treated as missing (NaN)."""
     M = np.full((len(df), n_lags), np.nan, dtype=float)
     for lag in range(n_lags):
         col = f"{var}_lag{lag}"
         if col in df.columns:
-            M[:, lag] = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float)
+            M[:, lag] = pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float) # Forces a numeric structure
     return M
 
 def media_janela(M, janela):
