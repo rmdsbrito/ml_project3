@@ -123,22 +123,85 @@ def build_X(df):
 
     return np.column_stack([d[c] for c in COLUNAS]).astype(float)
 
-def ajustar_preprocessamento(X):
-    """Learn, from TRAINING data only, the per-column medians used to fill NaN and
-    the mean/std used to standardise. Returns plain NumPy arrays (saved in model.pkl)."""
-    medianas = np.zeros(X.shape[1])
+def _preencher_medianas(X, clusters, seasons, estado):
+    """Fill NaN in a copy of X using the hierarchy:
+    (cluster, season) -> season -> global column median."""
+    Xf = X.copy()
+    opt = estado["option"]
+    med_global = estado["medianas"]
+    med_season = estado["medianas_season"]
+    med_cs = estado["medianas_season_cluster"]
+
+    for i, j in np.argwhere(np.isnan(Xf)):
+        val = None
+        if opt == "median_season_cluster":
+            val = med_cs.get((int(j), clusters[i], seasons[i]))
+        if val is None and opt in ("median_season", "median_season_cluster"):
+            val = med_season.get((int(j), seasons[i]))
+        if val is None:
+            val = med_global[j]
+        Xf[i, j] = val
+    return Xf
+
+
+def ajustar_preprocessamento(X, clusters, seasons, option="median_season_cluster"):
+    """Learn, from TRAINING data only, the medians used to fill NaN and
+    the mean/std used to standardise. Returns plain dicts/NumPy arrays."""
+    if option == "default":
+        option = "median_season_cluster"
+    if option not in ("median", "median_season", "median_season_cluster"):
+        raise ValueError(f"Invalid preprocessing option: {option}")
+
+    clusters = np.asarray(clusters)
+    seasons = np.asarray(seasons, dtype=str)
+
+    # Global median by column (fallback final)
+    medianas = np.zeros(X.shape[1], dtype=float)
     for j in range(X.shape[1]):
         col = X[:, j][~np.isnan(X[:, j])]
-        if col.size > 0:                    # a column never observed keeps 0
-            medianas[j] = np.median(col)
+        if col.size > 0:
+            medianas[j] = float(np.median(col))
 
-    Xf = np.where(np.isnan(X), medianas, X)
+    # Median by season
+    medianas_season = {}
+    if option in ("median_season", "median_season_cluster"):
+        for s in np.unique(seasons):
+            mask = (seasons == s)
+            for j in range(X.shape[1]):
+                vals = X[mask, j][~np.isnan(X[mask, j])]
+                if vals.size > 0:
+                    medianas_season[(int(j), s)] = float(np.median(vals))
+
+    # Median by (spatial_cluster, Season)
+    medianas_season_cluster = {}
+    if option == "median_season_cluster":
+        for c, s in set(zip(clusters, seasons)):
+            mask = (clusters == c) & (seasons == s)
+            for j in range(X.shape[1]):
+                vals = X[mask, j][~np.isnan(X[mask, j])]
+                if vals.size > 0:
+                    medianas_season_cluster[(int(j), c, s)] = float(np.median(vals))
+
+    estado = {
+        "option": option,
+        "medianas": medianas,
+        "medianas_season": medianas_season,
+        "medianas_season_cluster": medianas_season_cluster,
+    }
+
+    Xf = _preencher_medianas(X, clusters, seasons, estado)
     mu = Xf.mean(axis=0)
     sd = Xf.std(axis=0)
     sd[sd == 0] = 1.0
-    return {"medianas": medianas, "mu": mu, "sd": sd}
 
-def aplicar_preprocessamento(X, estado):
-    """Fill NaN with the stored training medians and standardise with the stored mean/std."""
-    Xf = np.where(np.isnan(X), estado["medianas"], X)
+    estado["mu"] = mu
+    estado["sd"] = sd
+    return estado
+
+
+def aplicar_preprocessamento(X, clusters, seasons, estado):
+    """Fill NaN with stored training medians and standardise with stored mean/std."""
+    clusters = np.asarray(clusters)
+    seasons = np.asarray(seasons, dtype=str)
+    Xf = _preencher_medianas(X, clusters, seasons, estado)
     return (Xf - estado["mu"]) / estado["sd"]
