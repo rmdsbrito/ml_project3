@@ -77,21 +77,19 @@ def candidatos():
                 l2_regularization=1.0, class_weight="balanced", random_state=SEED))
     return c
 
-def treinar(make, X_tr, y_tr):
+def treinar(make, X_tr, y_tr, clusters_tr, seasons_tr):
     """Fit preprocessing on the training data only, then the classifier."""
-    estado = ajustar_preprocessamento(X_tr)
-    modelo = make().fit(aplicar_preprocessamento(X_tr, estado), y_tr)
+    estado = ajustar_preprocessamento(X_tr, clusters_tr, seasons_tr)
+    modelo = make().fit(aplicar_preprocessamento(X_tr, clusters_tr, seasons_tr, estado), y_tr)
     return modelo, estado
 
-def validacao_cruzada(df, X, y, make):
+def validacao_cruzada(df, X, y, make, clusters, seasons):
     """Expanding-window K-fold. R_cv = sum_k m_k / sum_j m_j * R_k (weighted by fold size)."""
     anos = df["Year"].to_numpy()
     baccs, tamanhos, y_todos, p_todos = [], [], [], []
-
     for ano, tr, va in folds_cronologicos(anos):
-        modelo, estado = treinar(make, X[tr], y[tr])
-        pred = modelo.predict(aplicar_preprocessamento(X[va], estado))
-
+        modelo, estado = treinar(make, X[tr], y[tr], clusters[tr], seasons[tr])
+        pred = modelo.predict(aplicar_preprocessamento(X[va], clusters[va], seasons[va], estado))
         baccs.append(balanced_accuracy(y[va], pred))
         tamanhos.append(int(va.sum()))
         y_todos.append(y[va])
@@ -114,8 +112,10 @@ def main():
 
     modelos = candidatos()
     resultados = {}
+    clusters = df["spatial_cluster"].to_numpy()
+    seasons = df["Season"].astype(str).to_numpy()
     for nome, make in modelos.items():
-        r = validacao_cruzada(df, X, y, make)
+        r = validacao_cruzada(df, X, y, make, clusters, seasons)
         resultados[nome] = r
         rec = np.round(recall_por_classe(r["cm"]), 2)
         print(f"{nome:24s} | BAcc per year {np.round(r['bacc_folds'], 3)} | "
@@ -128,13 +128,16 @@ def main():
     print(resultados[melhor]["cm"])
 
     # deployment model: retrain on all the data (2013-2020), f_final = train(T)
-    modelo, estado = treinar(modelos[melhor], X, y)
+    modelo, estado = treinar(modelos[melhor], X, y, clusters, seasons)
 
     # only the estimator and plain NumPy state are serialised
     with open(SAIDA, "wb") as f:
         pickle.dump({
             "model": modelo,
             "medianas": estado["medianas"],
+            "option": estado["option"],
+            "medianas_season": estado["medianas_season"],
+            "medianas_season_cluster": estado["medianas_season_cluster"],
             "mu": estado["mu"],
             "sd": estado["sd"],
             "colunas": list(COLUNAS),
