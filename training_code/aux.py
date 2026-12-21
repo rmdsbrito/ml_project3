@@ -21,6 +21,14 @@ from utils import (
     ajustar_preprocessamento,
     aplicar_preprocessamento,
     build_X,
+    N_LAGS, 
+    VARS_METEO, 
+    VAR_CHL, 
+    VARS_FITO, 
+    JANELA_CURTA, 
+    JANELA_MEDIA, 
+    JANELA_LONGA, 
+    N_CLUSTERS
 )
 from train import (
     ANOS_VALIDACAO,
@@ -370,6 +378,17 @@ def plot_model_comparison_and_cm(df, X, y, clusters, seasons, save=True, show=Fa
     plt.close(fig)
 
     return resultados
+
+def teste_sem_FITO():
+    nomes = ["doy_sin", "doy_cos"] + [f"cluster_{c}" for c in range(N_CLUSTERS)]
+
+    for v in VARS_METEO:
+        nomes += [f"{v}_lag0", f"{v}_media{JANELA_CURTA}", f"{v}_media{JANELA_LONGA}", f"{v}_tendencia"]
+
+    nomes += [f"{VAR_CHL}_ultimo", f"{VAR_CHL}_media{JANELA_CURTA}", f"{VAR_CHL}_media{JANELA_LONGA}",
+                f"{VAR_CHL}_dias_desde_obs"]
+
+    COLUNAS = nomes
 
 
 def main():
