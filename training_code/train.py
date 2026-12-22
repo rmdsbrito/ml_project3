@@ -7,41 +7,42 @@ from pathlib import Path
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
 
-# project root (one level above this script)
+# Project root (one level above this script)
 RAIZ = Path(__file__).resolve().parents[1]
 
-# feature construction and preprocessing are shared with prediction time
+# Including best_model in the path and grabbing functions from utils.py
 sys.path.insert(0, str(RAIZ / "best_model"))
 from utils import build_X, COLUNAS, ajustar_preprocessamento, aplicar_preprocessamento
 
+# Data path and pkl recording model path
 DADOS = RAIZ / "data" / "classification_task2_train.xlsx"
 SAIDA = RAIZ / "best_model" / "model.pkl"
 
+# Class indexes
 CLASSES = np.array([0, 1, 2, 3])
 
 # Weights for class destribution. Iterated in aux.py
 PESOS_PROB = np.array([1.0, 1.0, 1.0, 1.5])
 
-# chronological K-fold: each fold validates one year and trains on ALL previous years
-# (expanding window). Only 2018-2020 contain the 4 classes, so they are the validation folds.
+# Chronological K-fold: each fold validates one year and trains on all previous years
 ANOS_VALIDACAO = [2018, 2019, 2020]
 
+# Fixing the seed for repeatable results
 SEED = 0
 
 def carregar_dados(caminho=DADOS):
-    """Read the raw data and sort it explicitly by date (stable, cluster as tie-break)."""
+    """Reading the raw data and sorting it by date (cluster as tie-break)"""
     df = pd.read_excel(caminho)
     df["Date"] = pd.to_datetime(df["Date"])
     return df.sort_values(["Date", "spatial_cluster"], kind="mergesort").reset_index(drop=True)
 
-
 def folds_cronologicos(anos, anos_validacao=ANOS_VALIDACAO):
-    """Yield (year, train_mask, validation_mask): train on years < year, validate on year."""
+    """Yield (year, train_mask, validation_mask). Train on years < year, validate on year"""
     for ano in anos_validacao:
         yield ano, anos < ano, anos == ano
 
 def matriz_confusao(y, pred, classes=CLASSES):
-    """Rows = true class, columns = predicted class."""
+    """Rows = true class, columns = predicted class"""
     cm = np.zeros((len(classes), len(classes)), dtype=int)
     for i, ci in enumerate(classes):
         for j, cj in enumerate(classes):
@@ -49,7 +50,7 @@ def matriz_confusao(y, pred, classes=CLASSES):
     return cm
 
 def recall_por_classe(cm):
-    """Recall of each class; NaN for classes absent from the true labels."""
+    """Recall metric for each class. NaN for classes missing from the true labels"""
     suporte = cm.sum(axis=1)
     rec = np.full(len(cm), np.nan)
     tem = suporte > 0
@@ -57,11 +58,11 @@ def recall_por_classe(cm):
     return rec
 
 def balanced_accuracy(y, pred):
-    """Macro-average of the per-class recalls (classes present in y)."""
+    """Average of the per-class recalls (classes present in y)"""
     return float(np.nanmean(recall_por_classe(matriz_confusao(y, pred))))
 
 def candidatos():
-    """Model factories to compare. Every model uses class weights to counter imbalance."""
+    """Models to compare. Every model uses class weights to counter imbalance"""
     c = {}
     for C in [0.01, 0.1, 1.0]:
         c[f"logreg C={C}"] = (lambda C=C: LogisticRegression(
@@ -81,13 +82,13 @@ def candidatos():
     return c
 
 def treinar(make, X_tr, y_tr, clusters_tr, seasons_tr):
-    """Fit preprocessing on the training data only, then the classifier."""
+    """Fit preprocessing on the training data only, then the classifier"""
     estado = ajustar_preprocessamento(X_tr, clusters_tr, seasons_tr)
     modelo = make().fit(aplicar_preprocessamento(X_tr, clusters_tr, seasons_tr, estado), y_tr)
     return modelo, estado
 
 def validacao_cruzada(df, X, y, make, clusters, seasons):
-    """Expanding-window K-fold. R_cv = sum_k m_k / sum_j m_j * R_k (weighted by fold size)."""
+    """Expanding-window K-fold validation"""
     anos = df["Year"].to_numpy()
     baccs, tamanhos, y_todos, p_todos = [], [], [], []
     for ano, tr, va in folds_cronologicos(anos):
