@@ -485,6 +485,73 @@ def teste_logreg_e_features(df, X, y, clusters, seasons):
                 f"pooled {r['bacc_global']:.3f} | recall {rec}"
             )
 
+def teste_pesos_probabilidade(df, X, y, clusters, seasons):
+    """Evaluate simple class-probability multipliers on out-of-fold predictions
+    of LogisticRegression (C=1.0) using the core_20 feature subset.
+    """
+    base_time = ["doy_sin", "doy_cos"]
+    base_space = [f"cluster_{c}" for c in range(N_CLUSTERS)]
+    base_meteo = [
+        f"{v}_{s}"
+        for v in VARS_METEO
+        for s in ("lag0", f"media{JANELA_CURTA}", f"media{JANELA_LONGA}", "tendencia")
+    ]
+    base_chl = [
+        f"{VAR_CHL}_ultimo",
+        f"{VAR_CHL}_media{JANELA_CURTA}",
+        f"{VAR_CHL}_media{JANELA_LONGA}",
+        f"{VAR_CHL}_dias_desde_obs",
+    ]
+    core_20 = base_time + base_space + base_meteo + base_chl
+    idxs = [COLUNAS.index(c) for c in core_20]
+    X_sub = X[:, idxs]
+
+    anos = df["Year"].to_numpy()
+    y_todos, p_todos, ano_todos = [], [], []
+
+    # Step 1: collect out-of-fold predicted probabilities (no leakage)
+    for ano, tr, va in folds_cronologicos(anos):
+        estado = ajustar_preprocessamento(X_sub[tr], clusters[tr], seasons[tr])
+        modelo = LogisticRegression(C=1.0, class_weight="balanced", max_iter=5000)
+        modelo.fit(aplicar_preprocessamento(X_sub[tr], clusters[tr], seasons[tr], estado), y[tr])
+        probs = modelo.predict_proba(aplicar_preprocessamento(X_sub[va], clusters[va], seasons[va], estado))
+        y_todos.append(y[va])
+        p_todos.append(probs)
+        ano_todos.append(np.full(int(va.sum()), ano))
+
+    y_v = np.concatenate(y_todos)
+    probs_v = np.vstack(p_todos)
+    anos_v = np.concatenate(ano_todos)
+
+    # Step 2: baseline (w = [1, 1, 1, 1])
+    pred_base = np.argmax(probs_v, axis=1)
+    print("\n--- Baseline (no weighting) ---")
+    print(f"pooled {balanced_accuracy(y_v, pred_base):.3f} | recall {np.round(recall_por_classe(matriz_confusao(y_v, pred_base)), 2)}")
+
+    # Step 3: coarse grid over class multipliers (keep w0=1.0 fixed)
+    melhores = []
+    grid = [0.8, 1.0, 1.2, 1.5, 2.0]
+    for w1 in grid:
+        for w2 in grid:
+            for w3 in grid:
+                w = np.array([1.0, w1, w2, w3])
+                pred = np.argmax(probs_v * w, axis=1)
+                pooled = balanced_accuracy(y_v, pred)
+                rec = np.round(recall_por_classe(matriz_confusao(y_v, pred)), 2)
+                bacc_anos = [
+                    balanced_accuracy(y_v[anos_v == a], pred[anos_v == a])
+                    for a in ANOS_VALIDACAO
+                ]
+                melhores.append((pooled, float(np.mean(bacc_anos)), w, bacc_anos, rec))
+
+    melhores.sort(key=lambda x: x[0], reverse=True)
+    print("\n--- Top 10 probability weights (ordered by pooled BAcc) ---")
+    for pooled, r_cv, w, bacc_anos, rec in melhores[:10]:
+        print(
+            f"w={w:.5f} | BAcc/year {np.round(bacc_anos, 3)} | "
+            f"mean {r_cv:.3f} | pooled {pooled:.3f} | recall {rec}"
+        )
+
 def main():
     df = carregar_dados(DADOS)
     X = build_X(df)
@@ -496,22 +563,25 @@ def main():
     make_baseline = lambda: LogisticRegression(C=0.01, class_weight="balanced", max_iter=5000)
 
     print(f"Loaded dataset: {df.shape[0]} rows, {df.shape[1]} raw cols -> {X.shape[1]} engineered features")
-    print(f"Saving figures to: {FIG_DIR}\n")
 
-    plot_class_distribution(df, save=True, show=False)
-    plot_missing_data(df, save=True, show=False)
-    analisar_correlacoes(df, top_n=20, method="spearman", save=True, show=False)
-    plot_imputation_ablation(df, X, y, clusters, seasons, make_baseline, save=True, show=False)
-    plot_feature_ablation(df, X, y, clusters, seasons, make_baseline, save=True, show=False)
-    plot_model_comparison_and_cm(df, X, y, clusters, seasons, save=True, show=False)
+    run = False
+    if run == True:
+        print(f"Saving figures to: {FIG_DIR}\n")
+        plot_class_distribution(df, save=True, show=False)
+        plot_missing_data(df, save=True, show=False)
+        analisar_correlacoes(df, top_n=20, method="spearman", save=True, show=False)
+        plot_imputation_ablation(df, X, y, clusters, seasons, make_baseline, save=True, show=False)
+        plot_feature_ablation(df, X, y, clusters, seasons, make_baseline, save=True, show=False)
+        plot_model_comparison_and_cm(df, X, y, clusters, seasons, save=True, show=False)
 
-    print("\nAll justification plots generated successfully.")
+        print("\nAll justification plots generated successfully.")
 
     teste_sem_FITO(df, X, y, clusters, seasons)
     print("\nFITO Test finalized!!\n")
     teste_logreg_e_features(df, X, y, clusters, seasons)
     print("\nFITO Logreg C expansion and  finalized!!\n")
-
+    teste_pesos_probabilidade(df, X, y, clusters, seasons)
+    print("\nFITO Tests with probability weights finalized!!\n")
 
 if __name__ == "__main__":
     main()
