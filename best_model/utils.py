@@ -30,9 +30,6 @@ def _nomes_colunas():
     nomes += [f"{VAR_CHL}_ultimo", f"{VAR_CHL}_media{JANELA_CURTA}", f"{VAR_CHL}_media{JANELA_LONGA}",
               f"{VAR_CHL}_dias_desde_obs"]
 
-    for v in VARS_FITO:
-        nomes += [f"{v}_ultimo", f"{v}_media{JANELA_MEDIA}", f"{v}_media{JANELA_LONGA}"]
-
     # the phytoplankton fractions are always observed (or missing) together,
     # so a single "days since last observation" feature covers the whole group
     nomes += ["FITO_dias_desde_obs"]
