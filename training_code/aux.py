@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import ExtraTreesClassifier
+from sklearn.svm import SVC
 
 # Project paths (relative to this file so it runs from any directory)
 RAIZ = Path(__file__).resolve().parents[1]
@@ -18,17 +20,14 @@ sys.path.insert(0, str(RAIZ / "training_code"))
 
 from utils import (
     COLUNAS,
+    N_CLUSTERS,
+    VARS_METEO,
+    VAR_CHL,
+    JANELA_CURTA,
+    JANELA_LONGA,
     ajustar_preprocessamento,
     aplicar_preprocessamento,
     build_X,
-    N_LAGS, 
-    VARS_METEO, 
-    VAR_CHL, 
-    VARS_FITO, 
-    JANELA_CURTA, 
-    JANELA_MEDIA, 
-    JANELA_LONGA, 
-    N_CLUSTERS
 )
 from train import (
     ANOS_VALIDACAO,
@@ -40,6 +39,7 @@ from train import (
     matriz_confusao,
     recall_por_classe,
     validacao_cruzada,
+    SEED
 )
 
 
@@ -379,16 +379,66 @@ def plot_model_comparison_and_cm(df, X, y, clusters, seasons, save=True, show=Fa
 
     return resultados
 
-def teste_sem_FITO():
+def teste_sem_FITO(df, X, y, clusters, seasons):
+    """Compare all candidate models (plus SVC and ExtraTrees) using only
+    the 20 core features: Time + Space + Meteo + CHL (no phytoplankton).
+    """
     nomes = ["doy_sin", "doy_cos"] + [f"cluster_{c}" for c in range(N_CLUSTERS)]
 
     for v in VARS_METEO:
-        nomes += [f"{v}_lag0", f"{v}_media{JANELA_CURTA}", f"{v}_media{JANELA_LONGA}", f"{v}_tendencia"]
+        nomes += [
+            f"{v}_lag0",
+            f"{v}_media{JANELA_CURTA}",
+            f"{v}_media{JANELA_LONGA}",
+            f"{v}_tendencia",
+        ]
 
-    nomes += [f"{VAR_CHL}_ultimo", f"{VAR_CHL}_media{JANELA_CURTA}", f"{VAR_CHL}_media{JANELA_LONGA}",
-                f"{VAR_CHL}_dias_desde_obs"]
+    nomes += [
+        f"{VAR_CHL}_ultimo",
+        f"{VAR_CHL}_media{JANELA_CURTA}",
+        f"{VAR_CHL}_media{JANELA_LONGA}",
+        f"{VAR_CHL}_dias_desde_obs",
+    ]
 
-    COLUNAS = nomes
+    idxs = [COLUNAS.index(col) for col in nomes]
+    X_sub = X[:, idxs]
+
+    c = candidatos()
+    for C in [0.1, 1.0, 10.0]:
+        c[f"SVC C={C}"] = (
+            lambda C=C: SVC(C=C, kernel="rbf", class_weight="balanced", random_state=SEED)
+        )
+
+    for s in [2, 5]:
+        for prof in [3, 5]:
+            c[f"et depth={prof} leaf={s}"] = (
+                lambda prof=prof, s=s: ExtraTreesClassifier(
+                    n_estimators=300,
+                    max_depth=prof,
+                    min_samples_leaf=s,
+                    class_weight="balanced",
+                    n_jobs=-1,
+                    random_state=SEED,
+                )
+            )
+
+    print(f"\n--- Teste sem FITO ({X_sub.shape[1]} features) ---")
+    resultados = []
+    for nome, make in c.items():
+        r = validacao_cruzada(df, X_sub, y, make, clusters, seasons)
+        rec = np.round(recall_por_classe(r["cm"]), 2)
+        resultados.append((r["bacc_global"], r["bacc_cv"], r["bacc_folds"], nome, rec))
+
+    # Sort descending by Pooled BAcc
+    resultados.sort(key=lambda x: x[0], reverse=True)
+    for pooled, r_cv, folds, nome, rec in resultados:
+        print(
+            f"{nome:24s} | BAcc/year {np.round(folds, 3)} | "
+            f"R_cv {r_cv:.3f} | pooled {pooled:.3f} | recall {rec}"
+        )
+
+    return resultados
+
 
 
 def main():
@@ -412,6 +462,9 @@ def main():
     plot_model_comparison_and_cm(df, X, y, clusters, seasons, save=True, show=False)
 
     print("\nAll justification plots generated successfully.")
+
+    teste_sem_FITO(df, X, y, clusters, seasons)
+    print("\nTest finalized!!")
 
 
 if __name__ == "__main__":
