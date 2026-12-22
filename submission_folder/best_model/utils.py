@@ -13,15 +13,14 @@ VAR_CHL = "CHL"
 VARS_FITO = ["DIATO", "DINO", "HAPTO", "GREEN", "PROKAR", "PROCHLO", "MICRO", "NANO", "PICO"]
 
 # temporal windows (inclusive, in lags) used to summarise the history
-JANELA_CURTA = 7      # last week
-JANELA_MEDIA = 15     # last two weeks
-JANELA_LONGA = 45     # whole available history
+JANELA_CURTA = 7 # last week
+JANELA_MEDIA = 15 # last two weeks
+JANELA_LONGA = 45 # whole available history
 
 N_CLUSTERS = 6
 
 def _nomes_colunas():
-    """This function facilitates the creation of the column names vector "COLUNAS". It is based on the usage  
-    of averages     of previous time frames in order to utilize most of the data"""
+    """ This function creates the column vector "COLUNAS" """
     nomes = ["doy_sin", "doy_cos"] + [f"cluster_{c}" for c in range(N_CLUSTERS)]
 
     for v in VARS_METEO:
@@ -30,16 +29,9 @@ def _nomes_colunas():
     nomes += [f"{VAR_CHL}_ultimo", f"{VAR_CHL}_media{JANELA_CURTA}", f"{VAR_CHL}_media{JANELA_LONGA}",
               f"{VAR_CHL}_dias_desde_obs"]
 
-    for v in VARS_FITO:
-        nomes += [f"{v}_ultimo", f"{v}_media{JANELA_MEDIA}", f"{v}_media{JANELA_LONGA}"]
-
-    # the phytoplankton fractions are always observed (or missing) together,
-    # so a single "days since last observation" feature covers the whole group
-    nomes += ["FITO_dias_desde_obs"]
     return nomes
 
 COLUNAS = _nomes_colunas() # default dataset column structure
-
 
 def matriz_lags(df, var, n_lags=N_LAGS):
     """Returns an (n_rows, n_lags) float matrix with columns var_lag0..var_lag{n_lags-1}.
@@ -52,7 +44,7 @@ def matriz_lags(df, var, n_lags=N_LAGS):
     return M
 
 def media_janela(M, janela):
-    """Mean of the observed values in lags 0..janela; NaN if nothing was observed."""
+    """Mean of the observed values in lags 0..janela. NaN if nothing was observed."""
     bloco = M[:, : janela + 1]
     n_obs = np.sum(~np.isnan(bloco), axis=1)
     soma = np.nansum(bloco, axis=1)
@@ -78,7 +70,7 @@ def ultimo_observado(M):
 def build_X(df):
     """Build the numeric feature matrix (n_rows, len(COLUNAS)) from the raw DataFrame.
     The input DataFrame is never modified. The output may still contain NaN for the
-    satellite variables never observed in the window; those are filled afterwards
+    satellite variables never observed in the window. Those are filled afterwards
     with the training medians (see ajustar_preprocessamento / aplicar_preprocessamento)."""
     d = {}
 
@@ -109,17 +101,6 @@ def build_X(df):
     d[f"{VAR_CHL}_media{JANELA_CURTA}"] = media_janela(M, JANELA_CURTA)
     d[f"{VAR_CHL}_media{JANELA_LONGA}"] = media_janela(M, JANELA_LONGA)
     d[f"{VAR_CHL}_dias_desde_obs"] = dias
-
-    # phytoplankton groups / size classes (log scale)
-    dias_fito = np.full(len(df), float(N_LAGS))
-    for v in VARS_FITO:
-        M = np.log1p(np.clip(matriz_lags(df, v), 0, None))
-        ultimo, dias = ultimo_observado(M)
-        d[f"{v}_ultimo"] = ultimo
-        d[f"{v}_media{JANELA_MEDIA}"] = media_janela(M, JANELA_MEDIA)
-        d[f"{v}_media{JANELA_LONGA}"] = media_janela(M, JANELA_LONGA)
-        dias_fito = np.minimum(dias_fito, dias)
-    d["FITO_dias_desde_obs"] = dias_fito
 
     return np.column_stack([d[c] for c in COLUNAS]).astype(float)
 

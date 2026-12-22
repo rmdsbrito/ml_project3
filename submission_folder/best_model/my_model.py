@@ -39,7 +39,9 @@ def predict(model, day_and_lag_features_df):
     }
 
     X_proc = aplicar_preprocessamento(X, clusters, seasons, estado)
-    pred = model["model"].predict(X_proc)
+    probs = model["model"].predict_proba(X_proc)
+    pesos = np.asarray(model.get("pesos_prob", np.ones(probs.shape[1])), dtype=float)
+    pred = np.argmax(probs * pesos, axis=1)
 
     # Guarantee finite integer output with shape (1,) in {0, 1, 2, 3}
     y_hat = np.asarray(pred, dtype=int).reshape(-1)[:1]
