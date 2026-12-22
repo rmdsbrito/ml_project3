@@ -28,6 +28,7 @@ from utils import (
     ajustar_preprocessamento,
     aplicar_preprocessamento,
     build_X,
+    matriz_lags
 )
 from train import (
     ANOS_VALIDACAO,
@@ -401,7 +402,7 @@ def teste_sem_FITO(df, X, y, clusters, seasons):
     c = candidatos()
     for C in [0.1, 1.0, 10.0]:
         c[f"SVC C={C}"] = (
-            lambda C=C: SVC(C=C, kernel="rbf", class_weight="balanced", random_state=SEED)
+            lambda C=C: SVC(C=C, kernel="rbf", class_weight="balanced", probability=True, random_state=SEED)
         )
 
     for s in [2, 5]:
@@ -556,7 +557,6 @@ def main():
     print("\nFITO Logreg C expansion and  finalized!!\n")
     teste_pesos_probabilidade(df, X, y, clusters, seasons)
     print("\nFITO Tests with probability weights finalized!!\n")
-
 
 if __name__ == "__main__":
     main()
