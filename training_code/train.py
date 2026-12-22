@@ -19,6 +19,9 @@ SAIDA = RAIZ / "best_model" / "model.pkl"
 
 CLASSES = np.array([0, 1, 2, 3])
 
+# Weights for class destribution. Iterated in aux.py
+PESOS_PROB = np.array([1.0, 1.0, 1.0, 1.5])
+
 # chronological K-fold: each fold validates one year and trains on ALL previous years
 # (expanding window). Only 2018-2020 contain the 4 classes, so they are the validation folds.
 ANOS_VALIDACAO = [2018, 2019, 2020]
@@ -89,7 +92,8 @@ def validacao_cruzada(df, X, y, make, clusters, seasons):
     baccs, tamanhos, y_todos, p_todos = [], [], [], []
     for ano, tr, va in folds_cronologicos(anos):
         modelo, estado = treinar(make, X[tr], y[tr], clusters[tr], seasons[tr])
-        pred = modelo.predict(aplicar_preprocessamento(X[va], clusters[va], seasons[va], estado))
+        probs = modelo.predict_proba(aplicar_preprocessamento(X[va], clusters[va], seasons[va], estado))
+        pred = np.argmax(probs * PESOS_PROB, axis=1)
         baccs.append(balanced_accuracy(y[va], pred))
         tamanhos.append(int(va.sum()))
         y_todos.append(y[va])
@@ -122,8 +126,8 @@ def main():
               f"R_cv {r['bacc_cv']:.3f} | pooled {r['bacc_global']:.3f} | recall per class {rec}")
 
     # model selection: highest weighted cross-validation balanced accuracy
-    melhor = max(resultados, key=lambda n: resultados[n]["bacc_cv"])
-    print(f"\nselected: {melhor} (R_cv {resultados[melhor]['bacc_cv']:.3f})")
+    melhor = max(resultados, key=lambda n: resultados[n]["bacc_global"])
+    print(f"\nselected: {melhor} (pooled {resultados[melhor]['bacc_global']:.3f} | R_cv {resultados[melhor]['bacc_cv']:.3f})")
     print("pooled validation confusion matrix (rows = true, cols = predicted):")
     print(resultados[melhor]["cm"])
 
@@ -141,6 +145,7 @@ def main():
             "mu": estado["mu"],
             "sd": estado["sd"],
             "colunas": list(COLUNAS),
+            "pesos_prob": PESOS_PROB,
             "nome": melhor,
         }, f)
     print("model.pkl saved in", SAIDA)
