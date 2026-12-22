@@ -439,7 +439,51 @@ def teste_sem_FITO(df, X, y, clusters, seasons):
 
     return resultados
 
+def teste_logreg_e_features(df, X, y, clusters, seasons):
+    """Compare LogisticRegression across higher C values and 3 focused
+    feature subsets to locate the bias-variance sweet spot before
+    tuning prediction thresholds.
+    """
+    base_time = ["doy_sin", "doy_cos"]
+    base_space = [f"cluster_{c}" for c in range(N_CLUSTERS)]
+    base_meteo = [
+        f"{v}_{s}"
+        for v in VARS_METEO
+        for s in ("lag0", f"media{JANELA_CURTA}", f"media{JANELA_LONGA}", "tendencia")
+    ]
+    base_chl = [
+        f"{VAR_CHL}_ultimo",
+        f"{VAR_CHL}_media{JANELA_CURTA}",
+        f"{VAR_CHL}_media{JANELA_LONGA}",
+        f"{VAR_CHL}_dias_desde_obs",
+    ]
 
+    core_20 = base_time + base_space + base_meteo + base_chl
+    core_no_clusters = base_time + base_meteo + base_chl
+    diato_cols = [c for c in COLUNAS if c.startswith("DIATO_") or c == "FITO_dias_desde_obs"]
+
+    subsets = {
+        "core_20": core_20,
+        "core_no_clusters": core_no_clusters,
+        "core_20_plus_diato": core_20 + diato_cols,
+    }
+
+    cs = [0.5, 1.0, 2.0, 5.0, 10.0]
+
+    for sub_name, cols in subsets.items():
+        idxs = [COLUNAS.index(c) for c in cols if c in COLUNAS]
+        X_sub = X[:, idxs]
+        print(f"\n--- {sub_name} ({len(idxs)} features) ---")
+        for C in cs:
+            make = lambda C=C: LogisticRegression(
+                C=C, class_weight="balanced", max_iter=5000
+            )
+            r = validacao_cruzada(df, X_sub, y, make, clusters, seasons)
+            rec = np.round(recall_por_classe(r["cm"]), 2)
+            print(
+                f"logreg C={C:<4} | R_cv {r['bacc_cv']:.3f} | "
+                f"pooled {r['bacc_global']:.3f} | recall {rec}"
+            )
 
 def main():
     df = carregar_dados(DADOS)
@@ -464,7 +508,9 @@ def main():
     print("\nAll justification plots generated successfully.")
 
     teste_sem_FITO(df, X, y, clusters, seasons)
-    print("\nTest finalized!!")
+    print("\nFITO Test finalized!!\n")
+    teste_logreg_e_features(df, X, y, clusters, seasons)
+    print("\nFITO Logreg C expansion and  finalized!!\n")
 
 
 if __name__ == "__main__":
